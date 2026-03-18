@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Berlin Route Helper</title>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 1rem;
+        }
+        .container { max-width: 600px; margin: 0 auto; }
+        .header { 
+            text-align: center; 
+            color: white; 
+            margin-bottom: 2rem;
+            padding: 1rem 0;
+        }
+        .header h1 { font-size: 2rem; font-weight: 700; margin-bottom: 0.5rem; }
+        .header p { opacity: 0.9; }
+        
+        .search-box { 
+            background: white; 
+            border-radius: 16px; 
+            padding: 1.5rem; 
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            margin-bottom: 1.5rem;
+        }
+        .input-group {
+            margin-bottom: 1rem;
+            position: relative;
+        }
+        .input-group input, .input-group select {
+            width: 100%; padding: 12px 16px; 
+            border: 2px solid #e1e5e9; 
+            border-radius: 12px;
+            font-size: 16px;
+            transition: all 0.2s;
+        }
+        .input-group input:focus, .input-group select:focus {
+            outline: none; border-color: #667eea; box-shadow: 0 0 0 3px rgba(102,126,234,0.1);
+        }
+        .btn {
+            width: 100%; padding: 14px; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white; border: none; 
+            border-radius: 12px; font-size: 16px; font-weight: 600;
+            cursor: pointer; transition: all 0.2s;
+        }
+        .btn:hover { transform: translateY(-1px); box-shadow: 0 10px 25px rgba(102,126,234,0.4); }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+        
+        .mode-toggle {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin: 1rem 0;
+        }
+        .mode-btn {
+            padding: 10px; border: 2px solid #e1e5e9; 
+            border-radius: 10px; background: white;
+            cursor: pointer; transition: all 0.2s; font-weight: 500;
+        }
+        .mode-btn.active {
+            background: #667eea; color: white; border-color: #667eea;
+        }
+        
+        .loading { text-align: center; padding: 2rem; color: white; }
+        .loading::after { content: ''; display: inline-block; width: 20px; height: 20px; border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; border-top-color: white; animation: spin 1s linear infinite; margin-left: 10px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        .results { margin-top: 1.5rem; }
+        .route-card {
+            background: white; border-radius: 16px; 
+            padding: 1.5rem; margin-bottom: 1rem;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            border-left: 4px solid #667eea;
+        }
+        .route-header {
+            display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;
+        }
+        .route-time { font-size: 1.3rem; font-weight: 700; color: #333; }
+        .route-score { 
+            background: #f0f4ff; color: #667eea; 
+            padding: 6px 12px; border-radius: 20px; 
+            font-size: 0.85rem; font-weight: 600;
+        }
+        .route-stats {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+            gap: 1rem; margin-bottom: 1.5rem; font-size: 0.9rem;
+        }
+        .stat { text-align: center; }
+        .stat-value { font-size: 1.4rem; font-weight: 700; display: block; }
+        .stat-label { color: #666; font-size: 0.8rem; }
+        
+        .legs { display: flex; flex-direction: column; gap: 0.75rem; }
+        .leg {
+            display: flex; align-items: center; padding: 12px; 
+            background: #f8f9ff; border-radius: 10px; border-left: 4px solid;
+        }
+        .leg-walk { border-left-color: #10b981; background: #f0fdf4; }
+        .leg-transit { border-left-color: #3b82f6; }
+        .leg-time { font-weight: 600; min-width: 80px; }
+        .leg-line { font-weight: 600; color: #1f2937; margin: 0 12px; }
+        .leg-walk .leg-line { color: #059669; font-weight: 700; }
+        
+        #map { height: 300px; border-radius: 16px; margin-top: 1rem; }
+        
+        .error { background: #fee; color: #dc2626; padding: 1rem; border-radius: 12px; border-left: 4px solid #dc2626; margin-top: 1rem; }
+        @media (max-width: 480px) {
+            .header h1 { font-size: 1.5rem; }
+            .search-box { padding: 1rem; }
+            .route-stats { grid-template-columns: repeat(2, 1fr); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚌 Berlin Route Helper</h1>
+            <p>Find the fastest, cheapest, or least-walking route</p>
+        </div>
+        
+        <div class="search-box">
+            <div class="input-group">
+                <input id="from" placeholder="From (e.g. Alexanderplatz)" value="Alexanderplatz">
+            </div>
+            <div class="input-group">
+                <input id="to" placeholder="To (e.g. S Hermannstr.)" value="S Hermannstr.">
+            </div>
+            
+            <div class="mode-toggle">
+                <div class="mode-btn active" data-mode="fastest">⚡ Fastest</div>
+                <div class="mode-btn" data-mode="cheapest">💰 Cheapest</div>
+                <div class="mode-btn" data-mode="least_walking">🚶 Least Walking</div>
+            </div>
+            
+            <button class="btn" onclick="findRoute()">Find Route</button>
+        </div>
+        
+        <div id="loading" class="loading" style="display: none;">Searching routes...</div>
+        <div id="error" class="error" style="display: none;"></div>
+        <div id="results" class="results" style="display: none;"></div>
+    </div>
+
+    <div id="map" style="display: none;"></div>
+
+    <script>
+        let map, markers = [];
+        
+        // Initialize map
+        function initMap() {
+            map = L.map('map').setView([52.52, 13.405], 11);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap'
+            }).addTo(map);
+        }
+        
+        // Mode toggle
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+            });
+        });
+        
+        async function findRoute() {
+            const from = document.getElementById('from').value.trim();
+            const to = document.getElementById('to').value.trim();
+    
+            // FIXED: Get mode from ALL mode-btns, find the active one
+            const activeModeBtn = document.querySelector('.mode-btn.active');
+            const mode = activeModeBtn ? activeModeBtn.dataset.mode : 'fastest';
+    
+            console.log(`🔍 Searching: ${from} → ${to} (${mode})`); // Debug log
+    
+            if (!from || !to) {
+                showError('Please enter both from and to locations');
+                return;
+            }
+    
+            hideResults();
+            showLoading();
+    
+            try {
+                const response = await fetch('http://127.0.0.1:8000/route', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        from_name: from,
+                        to_name: to,
+                        mode: mode,  // ← This now changes!
+                        results: 5   // More results = better chance of variety
+                    })
+                });
+        
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        
+                const data = await response.json();
+                console.log('Routes received:', data); // Debug log
+                displayResults(data);
+                showMap(data);
+            } catch (error) {
+                showError(`Failed to find routes: ${error.message}`);
+            }
+        }
+
+        
+        function displayResults(data) {
+            hideLoading();
+            hideError();
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            if (!data.journeys || data.journeys.length === 0) {
+                resultsDiv.innerHTML = '<div class="route-card"><p>No routes found. Try different locations or modes.</p></div>';
+                resultsDiv.style.display = 'block';
+                return;
+            }
+            
+            data.journeys.forEach((journey, index) => {
+                const card = document.createElement('div');
+                card.className = 'route-card';
+                card.innerHTML = `
+                    <div class="route-header">
+                        <div class="route-time">${journey.duration_minutes.toFixed(0)} min</div>
+                        <div class="route-score">Option ${index + 1} • Score ${journey.score.toFixed(1)}</div>
+                    </div>
+                    <div class="route-stats">
+                        <div class="stat">
+                            <span class="stat-value">${journey.walking_minutes.toFixed(0)}m</span>
+                            <span class="stat-label">Walking</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-value">${journey.transfers}</span>
+                            <span class="stat-label">Transfers</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-value">€${journey.ticket_price_est}</span>
+                            <span class="stat-label">Est. Price</span>
+                        </div>
+                    </div>
+                    <div class="legs">
+                        ${journey.legs.map(leg => `
+                            <div class="leg ${leg.walking ? 'leg-walk' : 'leg-transit'}">
+                                <span class="leg-time">${formatTime(leg.departure)} → ${formatTime(leg.arrival)}</span>
+                                ${leg.walking ? 
+                                    '<span class="leg-line">🚶 Walk</span>' : 
+                                    `<span class="leg-line">${leg.line || leg.product || '?'}</span>`
+                                }
+                                <span>${leg.origin} → ${leg.destination}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+                resultsDiv.appendChild(card);
+            });
+            
+            resultsDiv.style.display = 'block';
+        }
+        
+        function formatTime(isoString) {
+            return new Date(isoString).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+        }
+        
+        function showMap(data) {
+            document.getElementById('map').style.display = 'block';
+            clearMarkers();
+            
+            // Add markers for first journey
+            if (data.journeys[0]) {
+                data.journeys[0].legs.forEach(leg => {
+                    if (leg.origin && leg.origin.match(/lat|lon/i)) return; // skip if no coords
+                    // Map would ideally use actual coordinates from API
+                    // For now, center on Berlin
+                    markers.push(L.marker([52.52, 13.405]).addTo(map)
+                        .bindPopup(leg.origin));
+                });
+            }
+            map.setView([52.52, 13.405], 12);
+        }
+        
+        function clearMarkers() {
+            markers.forEach(marker => map.removeLayer(marker));
+            markers = [];
+        }
+        
+        function showLoading() { document.getElementById('loading').style.display = 'block'; }
+        function hideLoading() { document.getElementById('loading').style.display = 'none'; }
+        function showError(msg) { 
+            document.getElementById('error').textContent = msg;
+            document.getElementById('error').style.display = 'block';
+        }
+        function hideError() { document.getElementById('error').style.display = 'none'; }
+        function hideResults() { 
+            document.getElementById('results').style.display = 'none';
+            document.getElementById('map').style.display = 'none';
+        }
+        
+        // Enter key support
+        document.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') findRoute();
+        });
+        
+        // Initialize
+        initMap();
+    </script>
+</body>
+</html>
